@@ -2,6 +2,7 @@
 
 import gzip
 import os
+import operator
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -17,29 +18,34 @@ def ofunc(fname, mode):
 
 class FastaFilter:
     def __init__(self, filename, header_categories=None, header_sep="|"):
+        if header_sep == "":
+            raise ValueError("Header separator must be nonempty")
         self.input_filename = filename
         self.sep = header_sep
-        self.cats = {"name": 0} if header_categories is None else dict(header_categories)
+        categories = {"name": 0} if header_categories is None else dict(header_categories)
+        self.cats = {}
+        for name, index in categories.items():
+            self.add_header_column(name, index)
 
     def set_input(self, filename):
         self.input_filename = filename
 
     def add_header_column(self, name, idx):
-        self.cats[name] = idx
+        try:
+            self.cats[name] = operator.index(idx)
+        except TypeError as exc:
+            raise ValueError(f"Column index for {name!r} must be an integer") from exc
 
     def apply(self, filter_fun, output_filename):
         """Write matching records in input order, replacing output on success."""
         if filter_fun is None:
-            print("no filtering fun, aborted apply")
-            return
+            raise ValueError("A filter function is required")
 
         destination = Path(output_filename)
-        with tempfile.NamedTemporaryFile(
-            mode="w", dir=destination.parent, delete=False
-        ) as output:
-            temporary = Path(output.name)
+        output = tempfile.NamedTemporaryFile(mode="w", dir=destination.parent, delete=False)
+        temporary = Path(output.name)
         try:
-            with ofunc(self.input_filename, "rt") as source, temporary.open("w") as output:
+            with output, ofunc(self.input_filename, "rt") as source:
                 records = SeqIO.parse(source, "fasta")
                 SeqIO.write((r for r in records if filter_fun(r.name)), output, "fasta")
             os.replace(temporary, destination)
@@ -49,14 +55,36 @@ class FastaFilter:
     def filter_date(self, start_date, end_date, cat="date"):
         """Include dates from start_date up to, but excluding, end_date."""
         if cat not in self.cats:
-            print(f"INIT/INPUT ERROR: no {cat} category index set")
-            return None
+            raise ValueError(f"Unknown date field {cat!r}")
         start = datetime.fromisoformat(start_date)
         end = datetime.fromisoformat(end_date)
 
+        has_offset = start.tzinfo is not None
+        if has_offset != (end.tzinfo is not None):
+            raise ValueError("Both date bounds must include a UTC offset or both omit it")
+        if start >= end:
+            raise ValueError("Start date must precede end date")
+
         def matches(identifier):
-            field = identifier.split(self.sep)[self.cats[cat]]
-            return start <= datetime.fromisoformat(field) < end
+            index = self.cats[cat]
+            try:
+                field = identifier.split(self.sep)[index]
+            except IndexError as exc:
+                raise ValueError(
+                    f"{self.input_filename}: record {identifier!r} lacks field {cat!r} at index {index}"
+                ) from exc
+            try:
+                date = datetime.fromisoformat(field)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{self.input_filename}: record {identifier!r} has invalid date {field!r} in field {cat!r}"
+                ) from exc
+            if has_offset != (date.tzinfo is not None):
+                raise ValueError(
+                    f"{self.input_filename}: record {identifier!r} field {cat!r} and date "
+                    "bounds must consistently include or omit UTC offsets"
+                )
+            return start <= date < end
 
         return matches
 
@@ -72,8 +100,7 @@ class SeasonalFilter(FastaFilter):
 
     def filter_seasons(self, year_from, year_to, date_cat="date"):
         if year_from >= year_to:
-            print(f"INPUT ERROR: starting year {year_from} goes after ending year {year_to} or is equal to it")
-            return None
+            raise ValueError("Starting season year must precede ending year")
         return self.filter_date(
             f"{year_from - 1}-{self.season_start}",
             f"{year_to - 1}-{self.season_end}",
