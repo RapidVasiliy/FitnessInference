@@ -20,6 +20,15 @@ class FastaFilterTests(unittest.TestCase):
                     reader.apply(reader.filter_date("2024-01-01", "2024-02-01"), output)
                     self.assertEqual(output.read_text(), records)
 
+    def test_unknown_date_field_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output.fa"
+            output.write_text("previous result")
+            reader = FastaFilter(Path(directory) / "input.fa", {"date": 1})
+            with self.assertRaisesRegex(ValueError, "collection_date"):
+                reader.apply(reader.filter_date("2024-01-01", "2024-02-01", "collection_date"), output)
+            self.assertEqual(output.read_text(), "previous result")
+
     def test_invalid_date_preserves_output(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.fa"
@@ -38,4 +47,5 @@ class FastaFilterTests(unittest.TestCase):
         self.assertNotIn("date", flu_filter("unused").cats)
         matches = reader.filter_seasons(2023, 2024)
         self.assertTrue(matches("a|2022-09-01"))
-        self.assertFalse(matches("b|2023-05-31"))
+        self.assertTrue(matches("b|2023-05-30"))
+        self.assertFalse(matches("c|2023-05-31"))

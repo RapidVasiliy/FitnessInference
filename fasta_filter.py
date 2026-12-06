@@ -49,8 +49,7 @@ class FastaFilter:
     def filter_date(self, start_date, end_date, cat="date"):
         """Include dates from start_date up to, but excluding, end_date."""
         if cat not in self.cats:
-            print(f"INIT/INPUT ERROR: no {cat} category index set")
-            return None
+            raise ValueError(f"Unknown date field {cat!r}")
         start = datetime.fromisoformat(start_date)
         end = datetime.fromisoformat(end_date)
 
