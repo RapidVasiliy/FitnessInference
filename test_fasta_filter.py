@@ -89,3 +89,21 @@ class FastaFilterTests(unittest.TestCase):
             matches("sample|2024-01-01")
         self.assertTrue(matches("sample|2024-01-01T03:00:00+03:00"))
         self.assertFalse(matches("sample|2024-01-02T03:00:00+03:00"))
+
+    def test_in_place_filtering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "samples.fa"
+            retained = ">first|2024-01-15\nAC\n"
+            reader = FastaFilter(path, {"date": 1})
+            matches = reader.filter_date("2024-01-01", "2024-02-01")
+
+            original = retained + ">broken\nGT\n"
+            path.write_text(original)
+            with self.assertRaisesRegex(ValueError, "broken"):
+                reader.apply(matches, path)
+            self.assertEqual(path.read_text(), original)
+
+            path.write_text(retained + ">second|2024-02-01\nGT\n")
+            reader.apply(matches, path)
+            self.assertEqual(path.read_text(), retained)
+            self.assertEqual(list(path.parent.iterdir()), [path])
