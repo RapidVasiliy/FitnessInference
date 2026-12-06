@@ -77,3 +77,15 @@ class FastaFilterTests(unittest.TestCase):
             reader.add_header_column("date", 1.5)
         matches = reader.filter_date("2024-01-01", "2024-02-01")
         self.assertTrue(matches("sample|other|2024-01-15"))
+
+    def test_timezone_consistency(self):
+        reader = FastaFilter("samples.fa", {"date": 1})
+        start = "2024-01-01T00:00:00+00:00"
+        end = "2024-01-02T00:00:00+00:00"
+        with self.assertRaisesRegex(ValueError, "UTC offset"):
+            reader.filter_date(start, "2024-01-02")
+        matches = reader.filter_date(start, end)
+        with self.assertRaisesRegex(ValueError, "samples.fa.*sample.*UTC offset"):
+            matches("sample|2024-01-01")
+        self.assertTrue(matches("sample|2024-01-01T03:00:00+03:00"))
+        self.assertFalse(matches("sample|2024-01-02T03:00:00+03:00"))

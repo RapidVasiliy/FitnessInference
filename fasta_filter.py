@@ -59,6 +59,9 @@ class FastaFilter:
         start = datetime.fromisoformat(start_date)
         end = datetime.fromisoformat(end_date)
 
+        has_offset = start.tzinfo is not None
+        if has_offset != (end.tzinfo is not None):
+            raise ValueError("Both date bounds must include a UTC offset or both omit it")
         if start >= end:
             raise ValueError("Start date must precede end date")
 
@@ -76,6 +79,11 @@ class FastaFilter:
                 raise ValueError(
                     f"{self.input_filename}: record {identifier!r} has invalid date {field!r} in field {cat!r}"
                 ) from exc
+            if has_offset != (date.tzinfo is not None):
+                raise ValueError(
+                    f"{self.input_filename}: record {identifier!r} field {cat!r} and date "
+                    "bounds must consistently include or omit UTC offsets"
+                )
             return start <= date < end
 
         return matches
