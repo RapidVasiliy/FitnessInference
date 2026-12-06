@@ -2,6 +2,7 @@
 
 import gzip
 import os
+import operator
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -21,13 +22,19 @@ class FastaFilter:
             raise ValueError("Header separator must be nonempty")
         self.input_filename = filename
         self.sep = header_sep
-        self.cats = {"name": 0} if header_categories is None else dict(header_categories)
+        categories = {"name": 0} if header_categories is None else dict(header_categories)
+        self.cats = {}
+        for name, index in categories.items():
+            self.add_header_column(name, index)
 
     def set_input(self, filename):
         self.input_filename = filename
 
     def add_header_column(self, name, idx):
-        self.cats[name] = idx
+        try:
+            self.cats[name] = operator.index(idx)
+        except TypeError as exc:
+            raise ValueError(f"Column index for {name!r} must be an integer") from exc
 
     def apply(self, filter_fun, output_filename):
         """Write matching records in input order, replacing output on success."""

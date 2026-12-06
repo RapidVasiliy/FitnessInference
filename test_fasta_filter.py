@@ -68,3 +68,12 @@ class FastaFilterTests(unittest.TestCase):
         self.assertTrue(matches("a|2022-09-01"))
         self.assertTrue(matches("b|2023-05-30"))
         self.assertFalse(matches("c|2023-05-31"))
+
+    def test_header_column_indices(self):
+        with self.assertRaisesRegex(ValueError, "date"):
+            FastaFilter("unused", {"date": "1"})
+        reader = FastaFilter("unused", {"date": -1})
+        with self.assertRaisesRegex(ValueError, "date"):
+            reader.add_header_column("date", 1.5)
+        matches = reader.filter_date("2024-01-01", "2024-02-01")
+        self.assertTrue(matches("sample|other|2024-01-15"))
