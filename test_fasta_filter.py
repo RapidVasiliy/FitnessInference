@@ -33,13 +33,32 @@ class FastaFilterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.fa"
             output = Path(directory) / "output.fa"
-            source.write_text(">a|invalid\nAC\n")
+            source.write_text(">ok|2024-01-15\nAC\n>a|invalid\nAC\n")
             output.write_text("previous result")
             reader = FastaFilter(source, {"date": 1})
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, r"input\.fa.*a\|invalid.*field 'date'"):
                 reader.apply(reader.filter_date("2024-01-01", "2024-02-01"), output)
             self.assertEqual(output.read_text(), "previous result")
             self.assertEqual(set(source.parent.iterdir()), {source, output})
+
+    def test_missing_header_column(self):
+        reader = FastaFilter("samples.fa", {"date": 2})
+        matches = reader.filter_date("2024-01-01", "2024-02-01")
+        with self.assertRaisesRegex(ValueError, r"samples\.fa.*sample1.*'date'.*index 2"):
+            matches("sample1|other")
+
+    def test_empty_separator(self):
+        with self.assertRaisesRegex(ValueError, "separator"):
+            FastaFilter("unused", header_sep="")
+
+    def test_invalid_filter_arguments(self):
+        reader = flu_filter("unused", {"date": 1})
+        with self.assertRaisesRegex(ValueError, "function"):
+            reader.apply(None, "unused")
+        with self.assertRaisesRegex(ValueError, "Start date"):
+            reader.filter_date("2024-02-01", "2024-01-01")
+        with self.assertRaisesRegex(ValueError, "season year"):
+            reader.filter_seasons(2024, 2024)
 
     def test_season_boundaries_and_independent_columns(self):
         reader = flu_filter("unused")
