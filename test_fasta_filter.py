@@ -1,0 +1,41 @@
+import gzip
+import tempfile
+import unittest
+from pathlib import Path
+
+from fasta_filter import FastaFilter, flu_filter
+
+
+class FastaFilterTests(unittest.TestCase):
+    def test_date_range_and_order(self):
+        records = ">z|2024-01-20 description\nAC\n>a|2024-01-01\nGT\n"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output.fa"
+            for suffix, opener in [(".fa", open), (".fa.gz", gzip.open)]:
+                with self.subTest(suffix=suffix):
+                    source = Path(directory) / ("input" + suffix)
+                    with opener(source, "wt") as stream:
+                        stream.write(records + ">b|2024-02-01\nAA\n")
+                    reader = FastaFilter(source, {"date": 1})
+                    reader.apply(reader.filter_date("2024-01-01", "2024-02-01"), output)
+                    self.assertEqual(output.read_text(), records)
+
+    def test_invalid_date_preserves_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.fa"
+            output = Path(directory) / "output.fa"
+            source.write_text(">a|invalid\nAC\n")
+            output.write_text("previous result")
+            reader = FastaFilter(source, {"date": 1})
+            with self.assertRaises(ValueError):
+                reader.apply(reader.filter_date("2024-01-01", "2024-02-01"), output)
+            self.assertEqual(output.read_text(), "previous result")
+            self.assertEqual(set(source.parent.iterdir()), {source, output})
+
+    def test_season_boundaries_and_independent_columns(self):
+        reader = flu_filter("unused")
+        reader.add_header_column("date", 1)
+        self.assertNotIn("date", flu_filter("unused").cats)
+        matches = reader.filter_seasons(2023, 2024)
+        self.assertTrue(matches("a|2022-09-01"))
+        self.assertFalse(matches("b|2023-05-31"))
